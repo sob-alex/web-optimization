@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSS Rendering - GOOD (Composite Animation)</title>
+    <!--
+    ============================================================
+    🟢 ХОРОШИЙ ПРИМЕР: Анимация через transform
+    ============================================================
+    
+    ЧТО СМОТРЕТЬ В DEVTOOLS:
+    1. Performance Tab → Запиши 5 секунд анимации
+       - Минимум фиолетовых Layout блоков
+       - Зелёные Composite блоки — работа GPU
+       
+    2. Layers Tab (More Tools → Layers)
+       - Каждый box с will-change создаёт свой GPU-слой
+       
+    3. Rendering Tab → "Paint flashing"
+       - Почти нет зелёных вспышек = нет перерисовки
+       
+    4. FPS Meter → Стабильные 60 FPS
+    ============================================================
+    -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: #fff;
+            overflow: hidden;
+        }
+
+        .controls {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            z-index: 100;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .controls h1 {
+            font-size: 18px;
+            margin-bottom: 10px;
+            color: #51cf66;
+        }
+
+        .controls p {
+            font-size: 12px;
+            opacity: 0.7;
+            margin-bottom: 15px;
+            max-width: 250px;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #51cf66 0%, #40c057 100%);
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            color: white;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(81, 207, 102, 0.3);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .fps-counter {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(81, 207, 102, 0.9);
+            padding: 15px 25px;
+            border-radius: 12px;
+            font-size: 24px;
+            font-weight: bold;
+            z-index: 100;
+        }
+
+        .fps-counter span {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+
+        .container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        .box {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+            /* 🟢 Начальная позиция через left/top, но анимация через transform */
+            left: 0;
+            top: 0;
+        }
+
+        /* 🟢 will-change активируется при hover на контейнер */
+        .container:hover .box,
+        .container.animating .box {
+            will-change: transform;
+        }
+
+        .success-badge {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(81, 207, 102, 0.2);
+            border: 1px solid #51cf66;
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="controls">
+        <h1>🟢 GOOD: Composite Animation</h1>
+        <p>Анимация 500 элементов через transform: translate(). Работа выполняется на GPU, Layout не пересчитывается.
+        </p>
+        <button class="btn" id="startBtn">▶ Start Animation</button>
+    </div>
+
+    <div class="fps-counter">
+        <span>FPS:</span> <span id="fps">--</span>
+    </div>
+
+    <div class="container" id="container"></div>
+
+    <div class="success-badge">
+        ✅ Используется transform — работа на GPU, Composite Only
+    </div>
+
+    <script>
+        const container = document.getElementById('container');
+        const startBtn = document.getElementById('startBtn');
+        const fpsDisplay = document.getElementById('fps');
+
+        const BOX_COUNT = 500;
+        const boxes = [];
+        let animationId = null;
+        let isRunning = false;
+
+        // FPS Counter
+        let frameCount = 0;
+        let lastTime = performance.now();
+
+        function updateFPS() {
+            frameCount++;
+            const now = performance.now();
+            if (now - lastTime >= 1000) {
+                fpsDisplay.textContent = frameCount;
+                frameCount = 0;
+                lastTime = now;
+            }
+        }
+
+        // Создаём боксы
+        function createBoxes() {
+            for (let i = 0; i < BOX_COUNT; i++) {
+                const box = document.createElement('div');
+                box.className = 'box';
+                box.style.background = `hsl(${(i / BOX_COUNT) * 360}, 70%, 60%)`;
+
+                const x = Math.random() * window.innerWidth;
+                const y = Math.random() * window.innerHeight;
+
+                container.appendChild(box);
+
+                boxes.push({
+                    element: box,
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 4,
+                    vy: (Math.random() - 0.5) * 4
+                });
+
+                // Начальная позиция через transform
+                box.style.transform = `translate(${x}px, ${y}px)`;
+            }
+        }
+
+        // 🟢 ХОРОШО: Анимация через transform
+        function animateGood() {
+            boxes.forEach(box => {
+                box.x += box.vx;
+                box.y += box.vy;
+
+                // Отскок от стен
+                if (box.x <= 0 || box.x >= window.innerWidth - 20) box.vx *= -1;
+                if (box.y <= 0 || box.y >= window.innerHeight - 20) box.vy *= -1;
+
+                // 🟢 РЕШЕНИЕ: transform не вызывает Layout!
+                // Браузер использует GPU для композитинга
+                box.element.style.transform = `translate(${box.x}px, ${box.y}px)`;
+            });
+
+            updateFPS();
+
+            if (isRunning) {
+                animationId = requestAnimationFrame(animateGood);
+            }
+        }
+
+        startBtn.addEventListener('click', () => {
+            if (isRunning) {
+                isRunning = false;
+                cancelAnimationFrame(animationId);
+                container.classList.remove('animating');
+                startBtn.textContent = '▶ Start Animation';
+            } else {
+                isRunning = true;
+                container.classList.add('animating');
+                startBtn.textContent = '⏹ Stop Animation';
+                animateGood();
+            }
+        });
+
+        createBoxes();
+    </script>
+</body>
+
+</html>

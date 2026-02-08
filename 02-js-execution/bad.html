@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JS Execution - BAD (Layout Thrashing)</title>
+    <!--
+    ============================================================
+    🔴 ПЛОХОЙ ПРИМЕР: Layout Thrashing
+    ============================================================
+    
+    ЧТО СМОТРЕТЬ В DEVTOOLS:
+    1. Performance Tab → Запиши 3 секунды
+       - Множество мелких фиолетовых "Layout" блоков
+       - Это "Forced Synchronous Layout" — браузер пересчитывает
+         layout на каждое чтение offsetWidth
+         
+    2. Console → Performance warnings
+       - Может показать "Forced reflow while executing JavaScript"
+       
+    3. Performance → Bottom-Up Tab
+       - Найди "Layout" — большая часть времени уходит на него
+       
+    ПРОБЛЕМА: В каждой итерации цикла мы:
+    1. Читаем offsetWidth (браузер вынужден пересчитать layout)
+    2. Записываем style.width (инвалидирует layout)
+    → Повторяем 100 раз = 100 Layout за один кадр!
+    ============================================================
+    -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #2d1b4e 0%, #1a1a2e 100%);
+            min-height: 100vh;
+            color: #fff;
+            padding: 20px;
+        }
+
+        .controls {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            z-index: 100;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .controls h1 {
+            font-size: 18px;
+            margin-bottom: 10px;
+            color: #ff6b6b;
+        }
+
+        .controls p {
+            font-size: 12px;
+            opacity: 0.7;
+            margin-bottom: 15px;
+            max-width: 280px;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a5a 100%);
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            color: white;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(255, 107, 107, 0.3);
+        }
+
+        .fps-counter {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(255, 107, 107, 0.9);
+            padding: 15px 25px;
+            border-radius: 12px;
+            font-size: 24px;
+            font-weight: bold;
+            z-index: 100;
+        }
+
+        .fps-counter span {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+
+        .bars-container {
+            margin-top: 120px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .bar {
+            height: 8px;
+            background: linear-gradient(90deg, #ff6b6b, #feca57, #48dbfb);
+            border-radius: 4px;
+            transition: none;
+            /* Без transition для чистого теста */
+        }
+
+        .warning-badge {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 107, 107, 0.2);
+            border: 1px solid #ff6b6b;
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 14px;
+        }
+
+        .code-hint {
+            position: fixed;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px 20px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre;
+        }
+
+        .code-hint .bad {
+            color: #ff6b6b;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="controls">
+        <h1>🔴 BAD: Layout Thrashing</h1>
+        <p>setInterval(10ms) + чтение offsetWidth и запись width в каждой итерации. Forced Synchronous Layout на каждый
+            элемент!</p>
+        <button class="btn" id="startBtn">▶ Start Animation</button>
+    </div>
+
+    <div class="fps-counter">
+        <span>FPS:</span> <span id="fps">--</span>
+    </div>
+
+    <div class="bars-container" id="barsContainer"></div>
+
+    <div class="code-hint">
+        <span class="bad">// Плохо: чтение и запись вперемешку</span>
+        for (bar of bars) {
+        const width = bar.offsetWidth; <span class="bad">// READ → Layout!</span>
+        bar.style.width = width + delta; <span class="bad">// WRITE → Invalidate</span>
+        }
+    </div>
+
+    <div class="warning-badge">
+        ⚠️ Layout Thrashing: 100 элементов × чтение/запись = 100 Layout за кадр
+    </div>
+
+    <script>
+        const barsContainer = document.getElementById('barsContainer');
+        const startBtn = document.getElementById('startBtn');
+        const fpsDisplay = document.getElementById('fps');
+
+        const BAR_COUNT = 100;
+        const bars = [];
+        let intervalId = null;
+        let isRunning = false;
+        let phase = 0;
+
+        // FPS Counter
+        let frameCount = 0;
+        let lastTime = performance.now();
+
+        function updateFPS() {
+            requestAnimationFrame(() => {
+                frameCount++;
+                const now = performance.now();
+                if (now - lastTime >= 1000) {
+                    fpsDisplay.textContent = frameCount;
+                    frameCount = 0;
+                    lastTime = now;
+                }
+                if (isRunning) updateFPS();
+            });
+        }
+
+        // Создаём бары
+        function createBars() {
+            for (let i = 0; i < BAR_COUNT; i++) {
+                const bar = document.createElement('div');
+                bar.className = 'bar';
+                bar.style.width = (30 + Math.random() * 50) + '%';
+                barsContainer.appendChild(bar);
+                bars.push(bar);
+            }
+        }
+
+        // 🔴 ПЛОХО: Layout Thrashing с setInterval
+        function animateBad() {
+            phase += 0.05;
+
+            // 🔴 ПРОБЛЕМА: В каждой итерации читаем и пишем!
+            bars.forEach((bar, i) => {
+                // READ: Браузер вынужден пересчитать layout
+                const currentWidth = bar.offsetWidth;
+
+                // Вычисляем новую ширину
+                const containerWidth = barsContainer.offsetWidth;
+                const targetPercent = 30 + Math.sin(phase + i * 0.1) * 35;
+                const newWidth = (containerWidth * targetPercent / 100);
+
+                // WRITE: Инвалидирует layout для следующего чтения
+                bar.style.width = newWidth + 'px';
+            });
+        }
+
+        startBtn.addEventListener('click', () => {
+            if (isRunning) {
+                isRunning = false;
+                clearInterval(intervalId);
+                startBtn.textContent = '▶ Start Animation';
+            } else {
+                isRunning = true;
+                startBtn.textContent = '⏹ Stop Animation';
+                updateFPS();
+                // 🔴 ПЛОХО: setInterval с маленьким интервалом
+                intervalId = setInterval(animateBad, 10);
+            }
+        });
+
+        createBars();
+    </script>
+</body>
+
+</html>

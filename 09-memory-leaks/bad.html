@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Memory Leaks - BAD (Multiple Leak Patterns)</title>
+    <!--
+    ============================================================
+    🔴 ПЛОХОЙ ПРИМЕР: Классические утечки памяти
+    ============================================================
+    
+    ЧТО СМОТРЕТЬ В DEVTOOLS:
+    1. Memory Tab → Heap Snapshot
+       - Сделай снимок, кликай кнопки, сделай ещё снимок
+       - Comparison view → смотри что растёт
+       - Detached DOM tree → оторванные узлы
+       
+    2. Performance Monitor (Cmd+Shift+P → "Performance Monitor")
+       - JS Heap size — растёт со временем
+       - DOM Nodes — растёт даже после удаления
+       - Event Listeners — растёт бесконечно
+       
+    3. Memory Tab → Allocation Timeline
+       - Кликай кнопки несколько раз
+       - Видны "столбики" выделения памяти
+       - Память НЕ освобождается
+       
+    ПРОБЛЕМЫ:
+    - Event listeners не удаляются
+    - DOM-узлы остаются в памяти (detached)
+    - Таймеры не очищаются
+    - Замыкания держат большие объекты
+    ============================================================
+    -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #2d1b4e 0%, #1a1a2e 100%);
+            min-height: 100vh;
+            color: #fff;
+            padding: 40px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+            color: #ff6b6b;
+            text-align: center;
+        }
+
+        .subtitle {
+            text-align: center;
+            opacity: 0.7;
+            margin-bottom: 40px;
+        }
+
+        .section {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 30px;
+            border-radius: 16px;
+            margin-bottom: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .section h2 {
+            color: #ff6b6b;
+            margin-bottom: 15px;
+            font-size: 20px;
+        }
+
+        .section p {
+            opacity: 0.8;
+            margin-bottom: 15px;
+            font-size: 14px;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a5a 100%);
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            color: white;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-right: 10px;
+            margin-bottom: 10px;
+            transition: transform 0.2s;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+        }
+
+        .stats {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+
+        .stats-line {
+            margin-bottom: 5px;
+        }
+
+        .widget-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        .widget {
+            background: rgba(255, 107, 107, 0.2);
+            border: 1px solid #ff6b6b;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 12px;
+        }
+
+        .warning-badge {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 107, 107, 0.9);
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 14px;
+            z-index: 100;
+        }
+
+        .code-hint {
+            background: rgba(0, 0, 0, 0.4);
+            padding: 10px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 11px;
+            margin-top: 10px;
+            color: #ff6b6b;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>🔴 BAD: Memory Leaks</h1>
+        <p class="subtitle">Несколько классических паттернов утечек памяти</p>
+
+        <!-- Leak 1: Event Listeners -->
+        <div class="section">
+            <h2>1. Event Listeners Accumulating</h2>
+            <p>Вешаем listeners на document.body без возможности их удалить</p>
+            <button class="btn" id="addListenersBtn">Add 100 Listeners to body</button>
+            <button class="btn" id="removeListenersBtn">Try to Remove (impossible!)</button>
+            <div class="stats" id="listenersStats">
+                <div class="stats-line">Listeners added: <span id="elementsCount">0</span></div>
+                <div class="stats-line">Status: <span id="elementsInDom">0 listeners на document.body</span></div>
+            </div>
+            <div class="code-hint">
+                🔴 Каждый клик добавляет ЕЩЁ 100 обработчиков!<br>
+                Нет ссылок на handlers → невозможно удалить
+            </div>
+        </div>
+
+        <!-- Leak 2: Detached DOM Nodes -->
+        <div class="section">
+            <h2>2. Detached DOM Nodes</h2>
+            <p>Сохраняем ссылки на DOM-элементы в замыканиях</p>
+            <button class="btn" id="createDetachedBtn">Create Widgets (with refs)</button>
+            <button class="btn" id="removeDetachedBtn">Remove from DOM</button>
+            <div class="widget-container" id="widgetContainer"></div>
+            <div class="stats" id="detachedStats">
+                <div class="stats-line">Widgets created: <span id="widgetsCount">0</span></div>
+                <div class="stats-line">Widgets in DOM: <span id="widgetsInDom">0</span></div>
+            </div>
+            <div class="code-hint">
+                🔴 widgetRefs.push(element) — держим ссылку!<br>
+                Даже после remove() элемент остаётся в памяти
+            </div>
+        </div>
+
+        <!-- Leak 3: Timers Not Cleared -->
+        <div class="section">
+            <h2>3. Timers Not Cleared</h2>
+            <p>setInterval продолжает работать и держит ссылки</p>
+            <button class="btn" id="startTimerBtn">Start Timer</button>
+            <button class="btn" id="stopTimerBadBtn">Stop (BAD - doesn't clear)</button>
+            <div class="stats" id="timerStats">
+                <div class="stats-line">Timer ticks: <span id="timerTicks">0</span></div>
+                <div class="stats-line">Data size: <span id="dataSize">0</span> KB</div>
+            </div>
+            <div class="code-hint">
+                🔴 Таймер не очищается!<br>
+                Массив timerData растёт бесконечно
+            </div>
+        </div>
+
+        <!-- Leak 4: Closures -->
+        <div class="section">
+            <h2>4. Closures Holding Large Objects</h2>
+            <p>Замыкания держат ссылки на большие объекты</p>
+            <button class="btn" id="createClosuresBtn">Create 50 Closures</button>
+            <div class="stats" id="closureStats">
+                <div class="stats-line">Closures created: <span id="closuresCount">0</span></div>
+                <div class="stats-line">Large objects in memory: <span id="largeObjectsCount">0</span></div>
+            </div>
+            <div class="code-hint">
+                🔴 Каждое замыкание держит ссылку на 1MB объект!<br>
+                Объекты не могут быть собраны GC
+            </div>
+        </div>
+    </div>
+
+    <div class="warning-badge">
+        ⚠️ Memory Tab: делай Heap Snapshots до и после кликов
+    </div>
+
+    <script>
+        // 🔴 LEAK 1: Event Listeners на живом элементе
+        let totalListenersAdded = 0;
+
+        document.getElementById('addListenersBtn').addEventListener('click', () => {
+            // 🔴 ПРОБЛЕМА: Вешаем listeners на document.body снова и снова
+            // Каждый клик добавляет ЕЩЁ 100 обработчиков, они накапливаются!
+            for (let i = 0; i < 100; i++) {
+                const heavyData = new Array(1000).fill(`data-${totalListenersAdded}`);
+
+                // Замыкание захватывает heavyData
+                const handler = (e) => {
+                    console.log('Click detected', heavyData[0]);
+                };
+
+                document.body.addEventListener('click', handler);
+                totalListenersAdded++;
+            }
+
+            updateListenersStats();
+        });
+
+        document.getElementById('removeListenersBtn').addEventListener('click', () => {
+            // 🔴 ПРОБЛЕМА: Мы НЕ МОЖЕМ удалить listeners!
+            // У нас нет ссылок на функции-обработчики
+            // Они навсегда остаются на document.body
+
+            alert('❌ Невозможно удалить! Нет ссылок на handlers.\nListeners остаются в памяти навсегда.');
+            updateListenersStats();
+        });
+
+        function updateListenersStats() {
+            document.getElementById('elementsCount').textContent = totalListenersAdded;
+            document.getElementById('elementsInDom').textContent =
+                `${totalListenersAdded} listeners на document.body`;
+        }
+
+        // 🔴 LEAK 2: Detached DOM Nodes
+        let widgetsCreated = 0;
+        const widgetRefs = []; // 🔴 Глобальный массив держит ссылки!
+
+        document.getElementById('createDetachedBtn').addEventListener('click', () => {
+            const container = document.getElementById('widgetContainer');
+
+            for (let i = 0; i < 20; i++) {
+                const widget = document.createElement('div');
+                widget.className = 'widget';
+                widget.innerHTML = `
+                    <strong>Widget ${widgetsCreated++}</strong><br>
+                    Data: ${Math.random().toFixed(4)}
+                `;
+
+                container.appendChild(widget);
+
+                // 🔴 ПРОБЛЕМА: Сохраняем ссылку!
+                widgetRefs.push(widget);
+            }
+
+            updateDetachedStats();
+        });
+
+        document.getElementById('removeDetachedBtn').addEventListener('click', () => {
+            const container = document.getElementById('widgetContainer');
+            container.innerHTML = ''; // Удаляем из DOM
+
+            // 🔴 ПРОБЛЕМА: widgetRefs всё ещё держит ссылки!
+            // Элементы становятся "detached" но не удаляются из памяти
+
+            updateDetachedStats();
+        });
+
+        function updateDetachedStats() {
+            document.getElementById('widgetsCount').textContent = widgetsCreated;
+            document.getElementById('widgetsInDom').textContent =
+                widgetRefs.filter(w => w.parentNode).length;
+        }
+
+        // 🔴 LEAK 3: Timers Not Cleared
+        let timerInterval = null;
+        let timerTicks = 0;
+        const timerData = []; // 🔴 Растёт бесконечно!
+
+        document.getElementById('startTimerBtn').addEventListener('click', () => {
+            if (timerInterval) return;
+
+            timerTicks = 0;
+
+            // 🔴 ПРОБЛЕМА: setInterval держит ссылку на timerData
+            timerInterval = setInterval(() => {
+                timerTicks++;
+
+                // Добавляем данные в массив
+                timerData.push({
+                    tick: timerTicks,
+                    timestamp: Date.now(),
+                    data: new Array(1000).fill(Math.random())
+                });
+
+                updateTimerStats();
+            }, 100);
+        });
+
+        document.getElementById('stopTimerBadBtn').addEventListener('click', () => {
+            // 🔴 ПРОБЛЕМА: НЕ очищаем таймер!
+            // timerInterval продолжает работать
+            // timerData продолжает расти
+
+            console.log('Timer "stopped" (but not really!)');
+            // Правильно было бы: clearInterval(timerInterval);
+        });
+
+        function updateTimerStats() {
+            document.getElementById('timerTicks').textContent = timerTicks;
+            const sizeKB = (timerData.length * 1000 * 8 / 1024).toFixed(1);
+            document.getElementById('dataSize').textContent = sizeKB;
+        }
+
+        // 🔴 LEAK 4: Closures Holding References
+        let closuresCreated = 0;
+        const closureFunctions = []; // 🔴 Держим ссылки на замыкания
+
+        document.getElementById('createClosuresBtn').addEventListener('click', () => {
+            for (let i = 0; i < 50; i++) {
+                // 🔴 ПРОБЛЕМА: Создаём большой объект
+                const largeObject = {
+                    id: closuresCreated++,
+                    data: new Array(250000).fill(Math.random()) // ~1MB
+                };
+
+                // 🔴 ПРОБЛЕМА: Замыкание держит ссылку на largeObject
+                const closure = () => {
+                    return largeObject.id; // Использует largeObject
+                };
+
+                closureFunctions.push(closure);
+            }
+
+            updateClosureStats();
+        });
+
+        function updateClosureStats() {
+            document.getElementById('closuresCount').textContent = closureFunctions.length;
+            document.getElementById('largeObjectsCount').textContent = closureFunctions.length;
+        }
+
+        // Инициализация
+        updateListenersStats();
+        updateDetachedStats();
+        updateTimerStats();
+        updateClosureStats();
+    </script>
+</body>
+
+</html>

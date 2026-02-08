@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-threading - BAD (Main Thread Blocking)</title>
+    <!--
+    ============================================================
+    🔴 ПЛОХОЙ ПРИМЕР: Тяжёлые вычисления в Main Thread
+    ============================================================
+    
+    ЧТО СМОТРЕТЬ В DEVTOOLS:
+    1. Performance Tab → Кликни "Calculate" и запиши
+       - Огромный жёлтый блок "JavaScript" (Long Task)
+       - Красный индикатор "Long Task" сверху timeline
+       
+    2. Во время вычисления:
+       - Счетчик FPS замирает (Main Thread заблокирован!)
+       - Красный квадрат перестает двигаться
+       - Кнопки не реагируют
+       
+    3. Performance → Main Thread
+       - Один огромный блок вычислений
+       - Нет Frame updates во время работы
+       
+    ПРОБЛЕМА: JavaScript однопоточный, тяжёлые вычисления
+    блокируют rendering, события, и всё взаимодействие.
+    ============================================================
+    -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #2d1b4e 0%, #1a1a2e 100%);
+            min-height: 100vh;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+        }
+
+        .container {
+            text-align: center;
+            max-width: 700px;
+        }
+
+        h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+            color: #ff6b6b;
+        }
+
+        .subtitle {
+            opacity: 0.7;
+            margin-bottom: 30px;
+        }
+
+        /* FPS Counter - ГЛАВНЫЙ ИНДИКАТОР БЛОКИРОВКИ */
+        .fps-counter {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(255, 107, 107, 0.9);
+            padding: 20px;
+            border-radius: 12px;
+            font-size: 48px;
+            font-weight: bold;
+            font-family: monospace;
+            min-width: 150px;
+            text-align: center;
+        }
+
+        .fps-label {
+            font-size: 14px;
+            opacity: 0.8;
+            margin-top: 5px;
+        }
+
+        /* Анимации */
+        .animations-container {
+            display: flex;
+            gap: 30px;
+            justify-content: center;
+            margin-bottom: 40px;
+        }
+
+        .animation-box {
+            width: 150px;
+            height: 150px;
+            border-radius: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 30px;
+        }
+
+        /* GPU-анимация (НЕ зависает) */
+        .gpu-box {
+            background: linear-gradient(135deg, #51cf66 0%, #40c057 100%);
+            animation: spin 2s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* CPU-анимация (ЗАВИСАЕТ!) */
+        .cpu-box {
+            background: linear-gradient(135deg, #ff6b6b 0%, #feca57 100%);
+            animation: slide 2s ease-in-out infinite alternate;
+            position: relative;
+        }
+
+        @keyframes slide {
+            from {
+                margin-left: 0;
+            }
+
+            to {
+                margin-left: 100px;
+            }
+        }
+
+        .box-label {
+            font-size: 10px;
+            margin-top: 10px;
+            opacity: 0.7;
+        }
+
+        .controls {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 30px;
+            border-radius: 20px;
+            margin-bottom: 30px;
+        }
+
+        .controls p {
+            margin-bottom: 20px;
+            font-size: 14px;
+            opacity: 0.8;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a5a 100%);
+            border: none;
+            padding: 20px 50px;
+            border-radius: 12px;
+            color: white;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(255, 107, 107, 0.3);
+        }
+
+        .btn:active {
+            transform: scale(0.98);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .status {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 20px;
+            border-radius: 12px;
+            margin-top: 20px;
+        }
+
+        .status-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+
+        .status-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .warning-badge {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 107, 107, 0.9);
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- FPS Counter -->
+    <div class="fps-counter">
+        <div id="fpsCount">0</div>
+        <div class="fps-label">frames/sec</div>
+    </div>
+
+    <div class="container">
+        <h1>🔴 BAD: Main Thread Blocking</h1>
+        <p class="subtitle">Тяжёлые вычисления блокируют весь UI</p>
+
+        <!-- Анимации -->
+        <div class="animations-container">
+            <div>
+                <div class="animation-box gpu-box">🟢</div>
+                <div class="box-label">GPU (transform)<br>Не зависает</div>
+            </div>
+            <div>
+                <div class="animation-box cpu-box">🔴</div>
+                <div class="box-label">CPU (margin)<br>Зависает!</div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <p>Нажми кнопку и смотри на счетчик FPS справа — он замрёт!</p>
+            <button class="btn" id="calculateBtn">🔢 Calculate Primes</button>
+
+            <div class="status">
+                <div class="status-row">
+                    <span>Статус:</span>
+                    <span id="statusEl">Готов к вычислению</span>
+                </div>
+                <div class="status-row">
+                    <span>Простых чисел:</span>
+                    <span id="resultEl">—</span>
+                </div>
+                <div class="status-row">
+                    <span>Время:</span>
+                    <span id="timeEl">—</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="warning-badge">
+        ⚠️ Смотри на счетчик FPS — он покажет блокировку!
+    </div>
+
+    <script>
+        const calculateBtn = document.getElementById('calculateBtn');
+        const statusEl = document.getElementById('statusEl');
+        const resultEl = document.getElementById('resultEl');
+        const timeEl = document.getElementById('timeEl');
+        const fpsCountEl = document.getElementById('fpsCount');
+
+        // 🔴 FPS Counter - работает через requestAnimationFrame
+        // Когда Main Thread заблокирован, счетчик ЗАМИРАЕТ
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let fps = 0;
+
+        function updateFPS() {
+            frameCount++;
+            const currentTime = performance.now();
+            const elapsed = currentTime - lastTime;
+
+            if (elapsed >= 1000) {
+                fps = Math.round((frameCount * 1000) / elapsed);
+                fpsCountEl.textContent = fps;
+                frameCount = 0;
+                lastTime = currentTime;
+            }
+
+            requestAnimationFrame(updateFPS);
+        }
+        updateFPS();
+
+        // Функция поиска простых чисел (тяжелая задача)
+        function findPrimes(limit) {
+            const sieve = new Array(limit).fill(true);
+            sieve[0] = sieve[1] = false;
+
+            for (let i = 2; i * i < limit; i++) {
+                if (sieve[i]) {
+                    for (let j = i * i; j < limit; j += i) {
+                        sieve[j] = false;
+                    }
+                }
+            }
+
+            return sieve.filter(Boolean).length;
+        }
+
+        calculateBtn.addEventListener('click', () => {
+            calculateBtn.disabled = true;
+            statusEl.textContent = '⏳ Вычисляю... (UI заблокирован!)';
+            resultEl.textContent = '...';
+            timeEl.textContent = '';
+
+            // Даём браузеру обновить UI перед блокировкой
+            requestAnimationFrame(() => {
+                const start = performance.now();
+
+                // 🔴 ЭТО БЛОКИРУЕТ ВСЁ!
+                const count = findPrimes(10000000);
+
+                const duration = ((performance.now() - start) / 1000).toFixed(2);
+
+                resultEl.textContent = count.toLocaleString();
+                timeEl.textContent = `${duration}s`;
+                statusEl.textContent = '✅ Готово (UI был заблокирован)';
+                calculateBtn.disabled = false;
+
+            });
+        });
+    </script>
+</body>
+
+</html>

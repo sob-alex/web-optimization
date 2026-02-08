@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UX Stability - GOOD (Virtual Scroll + aspect-ratio)</title>
+    <!--
+    ============================================================
+    🟢 ХОРОШИЙ ПРИМЕР: Виртуальный скролл + aspect-ratio
+    ============================================================
+    
+    ЧТО СМОТРЕТЬ В DEVTOOLS:
+    1. Performance Tab → Перезагрузи с записью
+       - Мгновенная загрузка
+       - Минимальный JavaScript и Layout
+       
+    2. Lighthouse → Web Vitals
+       - Низкий/нулевой CLS
+       - Быстрый LCP и низкий TBT
+       
+    3. Elements Tab
+       - Всего ~20 DOM элементов вместо 10,000!
+       - Элементы обновляются при скролле
+       
+    4. Попробуй скроллить
+       - Плавная прокрутка даже на 10,000 виртуальных элементов
+       
+    5. Картинки
+       - aspect-ratio сохраняет место → нет CLS
+       
+    РЕШЕНИЯ:
+    - Виртуальный скролл: рендерим только видимые ~20 элементов
+    - aspect-ratio: место для картинок зарезервировано
+    - loading="lazy": картинки загружаются по мере необходимости
+    ============================================================
+    -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #fff;
+        }
+
+        .header {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: rgba(81, 207, 102, 0.95);
+            backdrop-filter: blur(10px);
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 18px;
+        }
+
+        .stats {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .virtual-container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            position: relative;
+        }
+
+        .scroll-container {
+            height: calc(100vh - 100px);
+            overflow-y: auto;
+            position: relative;
+        }
+
+        .viewport {
+            position: relative;
+        }
+
+        .list-item {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 120px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 15px;
+            display: flex;
+            gap: 15px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .list-item-image {
+            width: 90px;
+            /* 🟢 ХОРОШО: aspect-ratio сохраняет место */
+            aspect-ratio: 1;
+            border-radius: 8px;
+            flex-shrink: 0;
+            background: rgba(255, 255, 255, 0.1);
+            object-fit: cover;
+        }
+
+        .list-item-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .list-item h3 {
+            font-size: 16px;
+            margin-bottom: 8px;
+            color: #51cf66;
+        }
+
+        .list-item p {
+            font-size: 13px;
+            opacity: 0.7;
+            line-height: 1.5;
+        }
+
+        .success-badge {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(81, 207, 102, 0.9);
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 14px;
+            z-index: 100;
+        }
+
+        .scroll-position {
+            position: fixed;
+            bottom: 80px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+
+<body>
+    <header class="header">
+        <h1>🟢 GOOD: Virtual Scroll + aspect-ratio</h1>
+        <div class="stats">
+            Total Items: 10,000 |
+            DOM Elements: <span id="domCount">~20</span>
+        </div>
+    </header>
+
+    <div class="virtual-container">
+        <div class="scroll-container" id="scrollContainer">
+            <div class="viewport" id="viewport"></div>
+        </div>
+    </div>
+
+    <div class="scroll-position" id="scrollPosition">
+        Viewing: 1-20 of 10,000
+    </div>
+
+    <div class="success-badge">
+        ✅ Виртуальный скролл: только ~20 элементов в DOM
+    </div>
+
+    <script>
+        const scrollContainer = document.getElementById('scrollContainer');
+        const viewport = document.getElementById('viewport');
+        const domCountEl = document.getElementById('domCount');
+        const scrollPositionEl = document.getElementById('scrollPosition');
+
+        const TOTAL_ITEMS = 10000;
+        const ITEM_HEIGHT = 135; // высота элемента + margin
+        const VISIBLE_COUNT = 20;
+        const BUFFER = 5; // буферные элементы сверху и снизу
+
+        // Устанавливаем высоту viewport для правильного скроллбара
+        viewport.style.height = (TOTAL_ITEMS * ITEM_HEIGHT) + 'px';
+
+        // Хранилище созданных элементов
+        const renderedItems = new Map();
+
+        // 🟢 ХОРОШО: Создаём только один элемент
+        function createItem(index) {
+            const item = document.createElement('div');
+            item.className = 'list-item';
+            item.style.top = (index * ITEM_HEIGHT) + 'px';
+
+            item.innerHTML = `
+                <img 
+                    class="list-item-image"
+                    src="https://picsum.photos/90/90?random=${index}"
+                    alt="Item ${index + 1}"
+                    loading="lazy"
+                >
+                <div class="list-item-content">
+                    <h3>Item #${index + 1}</h3>
+                    <p>Virtual scroll item. Only visible items are rendered. Image uses aspect-ratio to prevent CLS.</p>
+                </div>
+            `;
+
+            return item;
+        }
+
+        // 🟢 ХОРОШО: Рендерим только видимые элементы
+        function renderVisibleItems() {
+            const scrollTop = scrollContainer.scrollTop;
+            const startIndex = Math.max(0, Math.floor(scrollTop / ITEM_HEIGHT) - BUFFER);
+            const endIndex = Math.min(TOTAL_ITEMS - 1, startIndex + VISIBLE_COUNT + BUFFER * 2);
+
+            // Удаляем элементы, которые вышли из видимости
+            for (const [index, item] of renderedItems) {
+                if (index < startIndex || index > endIndex) {
+                    item.remove();
+                    renderedItems.delete(index);
+                }
+            }
+
+            // Добавляем новые видимые элементы
+            for (let i = startIndex; i <= endIndex; i++) {
+                if (!renderedItems.has(i)) {
+                    const item = createItem(i);
+                    viewport.appendChild(item);
+                    renderedItems.set(i, item);
+                }
+            }
+
+            // Обновляем статистику
+            domCountEl.textContent = renderedItems.size;
+            scrollPositionEl.textContent = `Viewing: ${startIndex + 1}-${endIndex + 1} of ${TOTAL_ITEMS.toLocaleString()}`;
+        }
+
+        // Начальный рендер
+        renderVisibleItems();
+
+        // Обновляем при скролле
+        let ticking = false;
+        scrollContainer.addEventListener('scroll', () => {
+            if (!ticking) {
+                requestAnimationFrame(() => {
+                    renderVisibleItems();
+                    ticking = false;
+                });
+                ticking = true;
+            }
+        });
+    </script>
+</body>
+
+</html>

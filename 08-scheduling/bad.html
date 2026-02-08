@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scheduling - BAD (Blocking on Load)</title>
+    <!--
+    ============================================================
+    🔴 ПЛОХОЙ ПРИМЕР: Тяжёлый скрипт блокирует взаимодействие
+    ============================================================
+    
+    ЧТО СМОТРЕТЬ В DEVTOOLS:
+    1. Performance Tab → Перезагрузи с записью
+       - Большой жёлтый блок сразу после загрузки
+       - Красный индикатор "Long Task"
+       
+    2. Lighthouse → Performance
+       - Высокий TBT (Total Blocking Time)
+       - Плохой INP (Interaction to Next Paint)
+       
+    3. Попробуй кликнуть на кнопку сразу после загрузки
+       - Клик не работает пока скрипт выполняется
+       
+    4. Performance → Main Thread
+       - "Analytics" занимает много времени
+       - Блокирует обработку событий
+       
+    ПРОБЛЕМА: Тяжёлый скрипт аналитики/логов выполняется
+    синхронно при загрузке, блокируя всё взаимодействие.
+    ============================================================
+    -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #2d1b4e 0%, #1a1a2e 100%);
+            min-height: 100vh;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+        }
+
+        .container {
+            text-align: center;
+            max-width: 600px;
+        }
+
+        h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+            color: #ff6b6b;
+        }
+
+        .subtitle {
+            opacity: 0.7;
+            margin-bottom: 40px;
+        }
+
+        .interaction-test {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 40px;
+            border-radius: 20px;
+            margin-bottom: 30px;
+        }
+
+        .interaction-test h2 {
+            margin-bottom: 20px;
+            color: #feca57;
+        }
+
+        .interaction-test p {
+            margin-bottom: 20px;
+            opacity: 0.8;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a5a 100%);
+            border: none;
+            padding: 20px 50px;
+            border-radius: 12px;
+            color: white;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(255, 107, 107, 0.3);
+        }
+
+        .btn:active {
+            transform: scale(0.98);
+        }
+
+        .click-counter {
+            margin-top: 20px;
+            font-size: 24px;
+            color: #ff6b6b;
+        }
+
+        .status {
+            background: rgba(255, 107, 107, 0.2);
+            border: 1px solid #ff6b6b;
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+
+        .status h3 {
+            margin-bottom: 10px;
+            color: #ff6b6b;
+        }
+
+        .log-output {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 20px;
+            border-radius: 12px;
+            font-family: monospace;
+            font-size: 12px;
+            text-align: left;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .log-line {
+            margin-bottom: 5px;
+            opacity: 0.8;
+        }
+
+        .log-line.error {
+            color: #ff6b6b;
+        }
+
+        .warning-badge {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 107, 107, 0.9);
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>🔴 BAD: Blocking Script on Load</h1>
+        <p class="subtitle">Тяжёлый скрипт выполняется сразу и блокирует UI</p>
+
+        <div class="status" id="status">
+            <h3>⏳ Состояние</h3>
+            <p id="statusText">Запуск тяжёлого скрипта аналитики...</p>
+        </div>
+
+        <div class="interaction-test">
+            <h2>Тест взаимодействия</h2>
+            <p>Попробуй кликнуть на кнопку прямо сейчас!</p>
+            <button class="btn" id="testBtn">🖱️ Click Me!</button>
+            <div class="click-counter">Clicks: <span id="clickCount">0</span></div>
+        </div>
+
+        <div class="log-output" id="logOutput">
+            <div class="log-line">[LOG] Page loaded, starting analytics...</div>
+        </div>
+    </div>
+
+    <div class="warning-badge">
+        ⚠️ Тяжёлый скрипт блокирует взаимодействие на несколько секунд
+    </div>
+
+    <script>
+        const testBtn = document.getElementById('testBtn');
+        const clickCount = document.getElementById('clickCount');
+        const statusText = document.getElementById('statusText');
+        const logOutput = document.getElementById('logOutput');
+
+        let clicks = 0;
+
+        testBtn.addEventListener('click', () => {
+            clicks++;
+            clickCount.textContent = clicks;
+        });
+
+        function log(message, isError = false) {
+            const line = document.createElement('div');
+            line.className = 'log-line' + (isError ? ' error' : '');
+            line.textContent = `[${new Date().toISOString().substr(11, 12)}] ${message}`;
+            logOutput.appendChild(line);
+            logOutput.scrollTop = logOutput.scrollHeight;
+        }
+
+        // 🔴 ПЛОХО: Тяжёлые вычисления сразу при загрузке
+        function heavyAnalyticsScript() {
+            log('Starting heavy analytics initialization...');
+
+            // Симуляция тяжёлой работы
+            const start = performance.now();
+
+            // Собираем "данные" - это блокирует Main Thread
+            let result = 0;
+            for (let i = 0; i < 200000000; i++) {
+                result += Math.sqrt(i) * Math.sin(i);
+            }
+
+            // Ещё немного работы
+            const data = [];
+            for (let i = 0; i < 1000000; i++) {
+                data.push({
+                    id: i,
+                    timestamp: Date.now(),
+                    value: Math.random()
+                });
+            }
+
+            // "Обработка" данных
+            const processed = data.filter(d => d.value > 0.5)
+                .map(d => ({ ...d, processed: true }))
+                .sort((a, b) => a.value - b.value);
+
+            const duration = ((performance.now() - start) / 1000).toFixed(2);
+
+            log(`Analytics complete! Processed ${processed.length} items in ${duration}s`);
+            log('Result checksum: ' + result.toFixed(2));
+
+            return { processed, duration };
+        }
+
+        // 🔴 ПЛОХО: Запускаем сразу при загрузке!
+        log('Page fully loaded');
+        log('⚠️ Heavy script starting NOW - try clicking the button!', true);
+
+        // Небольшая задержка чтобы страница успела отрисоваться
+        setTimeout(() => {
+            const result = heavyAnalyticsScript();
+            statusText.textContent = `Готово! (заняло ${result.duration}s — UI был заблокирован)`;
+            log('✅ All initialization complete');
+        }, 100);
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scheduling - GOOD (requestIdleCallback)</title>
+    <!--
+    ============================================================
+    🟢 ХОРОШИЙ ПРИМЕР: requestIdleCallback для некритичных задач
+    ============================================================
+    
+    ЧТО СМОТРЕТЬ В DEVTOOLS:
+    1. Performance Tab → Перезагрузи с записью
+       - Работа выполняется в "idle" периодах
+       - Маленькие жёлтые блоки вместо одного большого
+       
+    2. Lighthouse → Performance
+       - Низкий TBT (Total Blocking Time)
+       - Хороший INP
+       
+    3. Попробуй кликнуть на кнопку сразу после загрузки
+       - Клик работает мгновенно!
+       - Аналитика выполняется в фоне
+       
+    4. Performance → Main Thread
+       - Задачи разбиты на части
+       - Много свободных периодов между ними
+       
+    РЕШЕНИЕ: requestIdleCallback запускает код только когда
+    браузер свободен, не мешая рендерингу и событиям.
+    ============================================================
+    -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a4e3d 0%, #1a1a2e 100%);
+            min-height: 100vh;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+        }
+
+        .container {
+            text-align: center;
+            max-width: 600px;
+        }
+
+        h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+            color: #51cf66;
+        }
+
+        .subtitle {
+            opacity: 0.7;
+            margin-bottom: 40px;
+        }
+
+        .interaction-test {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 40px;
+            border-radius: 20px;
+            margin-bottom: 30px;
+        }
+
+        .interaction-test h2 {
+            margin-bottom: 20px;
+            color: #feca57;
+        }
+
+        .interaction-test p {
+            margin-bottom: 20px;
+            opacity: 0.8;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #51cf66 0%, #40c057 100%);
+            border: none;
+            padding: 20px 50px;
+            border-radius: 12px;
+            color: white;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(81, 207, 102, 0.3);
+        }
+
+        .btn:active {
+            transform: scale(0.98);
+        }
+
+        .click-counter {
+            margin-top: 20px;
+            font-size: 24px;
+            color: #51cf66;
+        }
+
+        .status {
+            background: rgba(81, 207, 102, 0.2);
+            border: 1px solid #51cf66;
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+
+        .status h3 {
+            margin-bottom: 10px;
+            color: #51cf66;
+        }
+
+        .progress-bar {
+            height: 10px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 5px;
+            margin-top: 10px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #51cf66, #feca57);
+            width: 0%;
+            transition: width 0.3s;
+        }
+
+        .log-output {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 20px;
+            border-radius: 12px;
+            font-family: monospace;
+            font-size: 12px;
+            text-align: left;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .log-line {
+            margin-bottom: 5px;
+            opacity: 0.8;
+        }
+
+        .log-line.success {
+            color: #51cf66;
+        }
+
+        .log-line.idle {
+            color: #feca57;
+        }
+
+        .success-badge {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(81, 207, 102, 0.9);
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 14px;
+        }
+
+        .code-hint {
+            margin-top: 20px;
+            background: rgba(0, 0, 0, 0.4);
+            padding: 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 11px;
+            text-align: left;
+        }
+
+        .code-hint .fn {
+            color: #51cf66;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>🟢 GOOD: requestIdleCallback</h1>
+        <p class="subtitle">Некритичные задачи выполняются в idle-периоды</p>
+
+        <div class="status" id="status">
+            <h3>⏳ Состояние</h3>
+            <p id="statusText">Аналитика выполняется в фоне...</p>
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+        </div>
+
+        <div class="interaction-test">
+            <h2>Тест взаимодействия</h2>
+            <p>Кликай прямо сейчас — всё работает!</p>
+            <button class="btn" id="testBtn">🖱️ Click Me!</button>
+            <div class="click-counter">Clicks: <span id="clickCount">0</span></div>
+        </div>
+
+        <div class="log-output" id="logOutput">
+            <div class="log-line">[LOG] Page loaded, scheduling analytics...</div>
+        </div>
+
+        <div class="code-hint">
+            <span class="fn">requestIdleCallback</span>(doWork, { timeout: 2000 });<br>
+            // Работа выполняется когда браузер свободен
+        </div>
+    </div>
+
+    <div class="success-badge">
+        ✅ requestIdleCallback — UI отзывчив во время фоновой работы
+    </div>
+
+    <script>
+        const testBtn = document.getElementById('testBtn');
+        const clickCount = document.getElementById('clickCount');
+        const statusText = document.getElementById('statusText');
+        const progressFill = document.getElementById('progressFill');
+        const logOutput = document.getElementById('logOutput');
+
+        let clicks = 0;
+
+        testBtn.addEventListener('click', () => {
+            clicks++;
+            clickCount.textContent = clicks;
+        });
+
+        function log(message, type = '') {
+            const line = document.createElement('div');
+            line.className = 'log-line' + (type ? ' ' + type : '');
+            line.textContent = `[${new Date().toISOString().substr(11, 12)}] ${message}`;
+            logOutput.appendChild(line);
+            logOutput.scrollTop = logOutput.scrollHeight;
+        }
+
+        // 🟢 ХОРОШО: Разбиваем работу на чанки
+        const TOTAL_CHUNKS = 10;
+        let currentChunk = 0;
+        let totalResult = 0;
+        const collectedData = [];
+
+        function doChunkOfWork(deadline) {
+            // Работаем пока есть время или пока чанк не закончен
+            while (deadline.timeRemaining() > 0 && currentChunk < TOTAL_CHUNKS) {
+                log(`Processing chunk ${currentChunk + 1}/${TOTAL_CHUNKS} (${deadline.timeRemaining().toFixed(1)}ms remaining)`, 'idle');
+
+                // Часть работы
+                let chunkResult = 0;
+                for (let i = 0; i < 20000000; i++) {
+                    chunkResult += Math.sqrt(i) * Math.sin(i);
+                }
+                totalResult += chunkResult;
+
+                // Собираем немного данных
+                for (let i = 0; i < 10000; i++) {
+                    collectedData.push({
+                        id: currentChunk * 10000 + i,
+                        timestamp: Date.now(),
+                        value: Math.random()
+                    });
+                }
+
+                currentChunk++;
+
+                // Обновляем прогресс
+                const progress = (currentChunk / TOTAL_CHUNKS) * 100;
+                progressFill.style.width = progress + '%';
+                statusText.textContent = `Прогресс: ${progress.toFixed(0)}% (UI отзывчив!)`;
+            }
+
+            // Если есть ещё работа — планируем следующий idle callback
+            if (currentChunk < TOTAL_CHUNKS) {
+                requestIdleCallback(doChunkOfWork, { timeout: 2000 });
+            } else {
+                // Готово!
+                const processed = collectedData.filter(d => d.value > 0.5).length;
+                log(`✅ Analytics complete! Processed ${processed} items`, 'success');
+                log(`Total checksum: ${totalResult.toFixed(2)}`, 'success');
+                statusText.textContent = '✅ Готово! (UI не блокировался)';
+            }
+        }
+
+        // 🟢 ХОРОШО: Используем requestIdleCallback
+        log('Page fully loaded');
+        log('Scheduling work with requestIdleCallback...', 'success');
+
+        // Проверяем поддержку
+        if ('requestIdleCallback' in window) {
+            requestIdleCallback(doChunkOfWork, { timeout: 2000 });
+        } else {
+            // Fallback для Safari (использует setTimeout)
+            log('⚠️ requestIdleCallback not supported, using fallback');
+
+            function fallbackIdle(callback) {
+                const start = Date.now();
+                setTimeout(() => {
+                    callback({
+                        didTimeout: false,
+                        timeRemaining: () => Math.max(0, 50 - (Date.now() - start))
+                    });
+                }, 1);
+            }
+
+            function doChunkWithFallback() {
+                fallbackIdle((deadline) => {
+                    doChunkOfWork(deadline);
+                    if (currentChunk < TOTAL_CHUNKS) {
+                        doChunkWithFallback();
+                    }
+                });
+            }
+
+            doChunkWithFallback();
+        }
+    </script>
+</body>
+
+</html>

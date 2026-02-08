@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Memory Leaks - GOOD (Proper Cleanup)</title>
+    <!--
+    ============================================================
+    🟢 ХОРОШИЙ ПРИМЕР: Правильное управление памятью
+    ============================================================
+    
+    ЧТО СМОТРЕТЬ В DEVTOOLS:
+    1. Memory Tab → Heap Snapshot
+       - Сделай снимок, кликай кнопки, сделай ещё снимок
+       - Comparison view → память НЕ растёт
+       - Detached DOM tree → пусто!
+       
+    2. Performance Monitor
+       - JS Heap size — стабилен
+       - DOM Nodes — уменьшается после удаления
+       - Event Listeners — очищаются
+       
+    3. Memory Tab → Allocation Timeline
+       - Память выделяется и ОСВОБОЖДАЕТСЯ
+       - Нет "столбиков" которые остаются
+       
+    РЕШЕНИЯ:
+    - removeEventListener перед удалением
+    - WeakMap/WeakSet для ссылок
+    - clearInterval/clearTimeout
+    - Явная очистка ссылок в замыканиях
+    ============================================================
+    -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a4e3d 0%, #1a1a2e 100%);
+            min-height: 100vh;
+            color: #fff;
+            padding: 40px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+            color: #51cf66;
+            text-align: center;
+        }
+
+        .subtitle {
+            text-align: center;
+            opacity: 0.7;
+            margin-bottom: 40px;
+        }
+
+        .section {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 30px;
+            border-radius: 16px;
+            margin-bottom: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .section h2 {
+            color: #51cf66;
+            margin-bottom: 15px;
+            font-size: 20px;
+        }
+
+        .section p {
+            opacity: 0.8;
+            margin-bottom: 15px;
+            font-size: 14px;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #51cf66 0%, #40c057 100%);
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            color: white;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-right: 10px;
+            margin-bottom: 10px;
+            transition: transform 0.2s;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+        }
+
+        .stats {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+
+        .stats-line {
+            margin-bottom: 5px;
+        }
+
+        .widget-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        .widget {
+            background: rgba(81, 207, 102, 0.2);
+            border: 1px solid #51cf66;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 12px;
+        }
+
+        .success-badge {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(81, 207, 102, 0.9);
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 14px;
+            z-index: 100;
+        }
+
+        .code-hint {
+            background: rgba(0, 0, 0, 0.4);
+            padding: 10px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 11px;
+            margin-top: 10px;
+            color: #51cf66;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>🟢 GOOD: Proper Memory Management</h1>
+        <p class="subtitle">Правильная очистка памяти — никаких утечек</p>
+
+        <!-- Solution 1: Event Listeners -->
+        <div class="section">
+            <h2>1. Event Listeners with References</h2>
+            <p>Храним ссылки на handlers, чтобы можно было их удалить</p>
+            <button class="btn" id="addListenersBtn">Add 100 Listeners to body</button>
+            <button class="btn" id="removeListenersBtn">Remove All Listeners</button>
+            <div class="stats" id="listenersStats">
+                <div class="stats-line">Listeners added: <span id="elementsCount">0</span></div>
+                <div class="stats-line">Active listeners: <span id="activeListeners">0</span></div>
+            </div>
+            <div class="code-hint">
+                🟢 Сохраняем handlers в массив → можем удалить!<br>
+                removeEventListener(handler) очищает память
+            </div>
+        </div>
+
+        <!-- Solution 2: Clearing References -->
+        <div class="section">
+            <h2>2. Clearing Array References</h2>
+            <p>Очищаем массив после удаления элементов из DOM</p>
+            <button class="btn" id="createDetachedBtn">Create Widgets (with refs)</button>
+            <button class="btn" id="removeDetachedBtn">Remove & Clear References</button>
+            <div class="widget-container" id="widgetContainer"></div>
+            <div class="stats" id="detachedStats">
+                <div class="stats-line">Widgets created: <span id="widgetsCount">0</span></div>
+                <div class="stats-line">Widgets in DOM: <span id="widgetsInDom">0</span></div>
+                <div class="stats-line">References in array: <span id="refsCount">0</span></div>
+            </div>
+            <div class="code-hint">
+                🟢 widgetRefs.length = 0 после remove()!<br>
+                Detached узлы могут быть собраны GC
+            </div>
+        </div>
+
+        <!-- Solution 3: Timers Cleared -->
+        <div class="section">
+            <h2>3. Timers Properly Cleared</h2>
+            <p>clearInterval освобождает ссылки и останавливает таймер</p>
+            <button class="btn" id="startTimerBtn">Start Timer</button>
+            <button class="btn" id="stopTimerGoodBtn">Stop (GOOD - clears timer)</button>
+            <div class="stats" id="timerStats">
+                <div class="stats-line">Timer ticks: <span id="timerTicks">0</span></div>
+                <div class="stats-line">Data size: <span id="dataSize">0</span> KB</div>
+                <div class="stats-line">Timer active: <span id="timerActive">No</span></div>
+            </div>
+            <div class="code-hint">
+                🟢 clearInterval(timerInterval)!<br>
+                Таймер останавливается, данные можно очистить
+            </div>
+        </div>
+
+        <!-- Solution 4: Closures with Cleanup -->
+        <div class="section">
+            <h2>4. Closures with Explicit Cleanup</h2>
+            <p>Предоставляем метод dispose() для очистки ссылок</p>
+            <button class="btn" id="createClosuresBtn">Create 50 Closures</button>
+            <button class="btn" id="disposeClosuresBtn">Dispose All</button>
+            <div class="stats" id="closureStats">
+                <div class="stats-line">Closures created: <span id="closuresCount">0</span></div>
+                <div class="stats-line">Active closures: <span id="activeClosures">0</span></div>
+            </div>
+            <div class="code-hint">
+                🟢 closure.dispose() очищает ссылку на largeObject!<br>
+                Объекты могут быть собраны GC
+            </div>
+        </div>
+    </div>
+
+    <div class="success-badge">
+        ✅ Memory Tab: память освобождается после cleanup
+    </div>
+
+    <script>
+        // 🟢 SOLUTION 1: Event Listeners с сохранением ссылок
+        let totalListenersAdded = 0;
+        const listenerHandlers = []; // 🟢 Сохраняем ссылки на handlers!
+
+        document.getElementById('addListenersBtn').addEventListener('click', () => {
+            // 🟢 РЕШЕНИЕ: Сохраняем ссылки на каждый handler
+            for (let i = 0; i < 100; i++) {
+                const heavyData = new Array(1000).fill(`data-${totalListenersAdded}`);
+
+                // Создаем handler и СОХРАНЯЕМ ссылку
+                const handler = (e) => {
+                    console.log('Click detected', heavyData[0]);
+                };
+
+                document.body.addEventListener('click', handler);
+                listenerHandlers.push(handler); // 🟢 Ключевой момент!
+                totalListenersAdded++;
+            }
+
+            updateListenersStats();
+        });
+
+        document.getElementById('removeListenersBtn').addEventListener('click', () => {
+            // 🟢 РЕШЕНИЕ: Удаляем все listeners используя сохраненные ссылки
+            listenerHandlers.forEach(handler => {
+                document.body.removeEventListener('click', handler);
+            });
+
+            // Очищаем массив
+            listenerHandlers.length = 0;
+
+            updateListenersStats();
+        });
+
+        function updateListenersStats() {
+            document.getElementById('elementsCount').textContent = totalListenersAdded;
+            document.getElementById('activeListeners').textContent = listenerHandlers.length;
+        }
+
+        // 🟢 SOLUTION 2: Clearing Array References
+        let widgetsCreated = 0;
+        const widgetRefs = []; // 🟢 Обычный массив, как в bad.html
+
+        document.getElementById('createDetachedBtn').addEventListener('click', () => {
+            const container = document.getElementById('widgetContainer');
+
+            for (let i = 0; i < 20; i++) {
+                const widget = document.createElement('div');
+                widget.className = 'widget';
+                widget.innerHTML = `
+                    <strong>Widget ${widgetsCreated++}</strong><br>
+                    Data: ${Math.random().toFixed(4)}
+                `;
+
+                container.appendChild(widget);
+
+                // Сохраняем ссылку (как в bad.html)
+                widgetRefs.push(widget);
+            }
+
+            updateDetachedStats();
+        });
+
+        document.getElementById('removeDetachedBtn').addEventListener('click', () => {
+            const container = document.getElementById('widgetContainer');
+            container.innerHTML = ''; // Удаляем из DOM
+
+            // 🟢 РЕШЕНИЕ: Очищаем массив!
+            widgetRefs.length = 0;
+
+            updateDetachedStats();
+        });
+
+        function updateDetachedStats() {
+            document.getElementById('widgetsCount').textContent = widgetsCreated;
+            document.getElementById('widgetsInDom').textContent =
+                widgetRefs.filter(w => w.parentNode).length;
+            document.getElementById('refsCount').textContent = widgetRefs.length;
+        }
+
+        // 🟢 SOLUTION 3: Timers Properly Cleared
+        let timerInterval = null;
+        let timerTicks = 0;
+        let timerData = [];
+
+        document.getElementById('startTimerBtn').addEventListener('click', () => {
+            if (timerInterval) return;
+
+            timerTicks = 0;
+            timerData = [];
+
+            timerInterval = setInterval(() => {
+                timerTicks++;
+
+                timerData.push({
+                    tick: timerTicks,
+                    timestamp: Date.now(),
+                    data: new Array(1000).fill(Math.random())
+                });
+
+                updateTimerStats();
+            }, 100);
+
+            updateTimerStats();
+        });
+
+        document.getElementById('stopTimerGoodBtn').addEventListener('click', () => {
+            // 🟢 РЕШЕНИЕ: Очищаем таймер!
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+
+            // 🟢 Очищаем данные
+            timerData = [];
+
+            updateTimerStats();
+        });
+
+        function updateTimerStats() {
+            document.getElementById('timerTicks').textContent = timerTicks;
+            const sizeKB = (timerData.length * 1000 * 8 / 1024).toFixed(1);
+            document.getElementById('dataSize').textContent = sizeKB;
+            document.getElementById('timerActive').textContent = timerInterval ? 'Yes' : 'No';
+        }
+
+        // 🟢 SOLUTION 4: Closures with Dispose Pattern
+        let closuresCreated = 0;
+        const closureObjects = [];
+
+        document.getElementById('createClosuresBtn').addEventListener('click', () => {
+            for (let i = 0; i < 50; i++) {
+                // Создаём большой объект
+                let largeObject = {
+                    id: closuresCreated++,
+                    data: new Array(250000).fill(Math.random()) // ~1MB
+                };
+
+                // 🟢 РЕШЕНИЕ: Создаём объект с методом dispose()
+                const closureObj = {
+                    getId: () => largeObject ? largeObject.id : null,
+                    dispose: () => {
+                        largeObject = null; // 🟢 Явно очищаем ссылку!
+                    }
+                };
+
+                closureObjects.push(closureObj);
+            }
+
+            updateClosureStats();
+        });
+
+        document.getElementById('disposeClosuresBtn').addEventListener('click', () => {
+            // 🟢 РЕШЕНИЕ: Вызываем dispose() для всех замыканий
+            closureObjects.forEach(obj => obj.dispose());
+            closureObjects.length = 0; // Очищаем массив
+
+            updateClosureStats();
+        });
+
+        function updateClosureStats() {
+            document.getElementById('closuresCount').textContent = closuresCreated;
+            document.getElementById('activeClosures').textContent = closureObjects.length;
+        }
+
+        // Инициализация
+        updateListenersStats();
+        updateDetachedStats();
+        updateTimerStats();
+        updateClosureStats();
+    </script>
+</body>
+
+</html>

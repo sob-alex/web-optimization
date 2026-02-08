@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced Graphics - BAD (Canvas in Main Thread)</title>
+    <!--
+    ============================================================
+    🔴 ПЛОХОЙ ПРИМЕР: Canvas рендеринг в Main Thread
+    ============================================================
+    
+    ЧТО СМОТРЕТЬ В DEVTOOLS:
+    1. Performance Tab → Запиши 5+ секунд
+       - Много жёлтых блоков "requestAnimationFrame callback"
+       - Каждый кадр занимает много времени
+       
+    2. FPS Meter (Rendering → Frame Rendering Stats)
+       - FPS падает ниже 60, возможно до 20-30
+       
+    3. Performance → Main Thread
+       - Видно как рендер частиц забивает Main Thread
+       - Мало времени остаётся на другие задачи
+       
+    4. Попробуй кликнуть по странице или ввести текст
+       - Ввод будет тормозить
+       
+    ПРОБЛЕМА: 5000 частиц рендерятся в Main Thread,
+    оставляя мало ресурсов для UI.
+    ============================================================
+    -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0a0a0f;
+            min-height: 100vh;
+            color: #fff;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        .overlay {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            z-index: 100;
+        }
+
+        .panel {
+            background: rgba(255, 107, 107, 0.9);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 16px;
+            margin-bottom: 15px;
+        }
+
+        .panel h1 {
+            font-size: 18px;
+            margin-bottom: 8px;
+        }
+
+        .panel p {
+            font-size: 12px;
+            opacity: 0.9;
+            margin-bottom: 10px;
+        }
+
+        .stats {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px;
+            border-radius: 12px;
+            font-family: monospace;
+        }
+
+        .stats-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+
+        .stats-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .stats-label {
+            opacity: 0.7;
+        }
+
+        .stats-value {
+            font-weight: bold;
+            color: #ff6b6b;
+        }
+
+        .input-test {
+            margin-top: 15px;
+        }
+
+        .input-test input {
+            width: 100%;
+            padding: 10px;
+            border-radius: 8px;
+            border: none;
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+            font-size: 14px;
+        }
+
+        .input-test input::placeholder {
+            color: rgba(255, 255, 255, 0.5);
+        }
+
+        .warning-badge {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 107, 107, 0.9);
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div class="overlay">
+        <div class="panel">
+            <h1>🔴 BAD: Main Thread Canvas</h1>
+            <p>5000 частиц рендерятся в Main Thread</p>
+        </div>
+
+        <div class="stats">
+            <div class="stats-row">
+                <span class="stats-label">FPS:</span>
+                <span class="stats-value" id="fps">--</span>
+            </div>
+            <div class="stats-row">
+                <span class="stats-label">Particles:</span>
+                <span class="stats-value">5,000</span>
+            </div>
+            <div class="stats-row">
+                <span class="stats-label">Thread:</span>
+                <span class="stats-value">Main ❌</span>
+            </div>
+        </div>
+
+        <div class="input-test">
+            <input type="text" placeholder="Попробуй печатать тут...">
+        </div>
+    </div>
+
+    <div class="warning-badge">
+        ⚠️ Canvas в Main Thread — UI может тормозить
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const fpsDisplay = document.getElementById('fps');
+
+        const PARTICLE_COUNT = 5000;
+        const particles = [];
+
+        // Размер canvas
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resize();
+        window.addEventListener('resize', resize);
+
+        // Создаём частицы
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+            particles.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                vx: (Math.random() - 0.5) * 2,
+                vy: (Math.random() - 0.5) * 2,
+                radius: Math.random() * 3 + 1,
+                hue: Math.random() * 360
+            });
+        }
+
+        // FPS Counter
+        let frameCount = 0;
+        let lastTime = performance.now();
+
+        function updateFPS() {
+            frameCount++;
+            const now = performance.now();
+            if (now - lastTime >= 1000) {
+                fpsDisplay.textContent = frameCount;
+                frameCount = 0;
+                lastTime = now;
+            }
+        }
+
+        // 🔴 ПЛОХО: Всё рендерим в Main Thread
+        function render() {
+            // Очищаем с затуханием
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Обновляем и рисуем частицы
+            for (const p of particles) {
+                // Физика
+                p.x += p.vx;
+                p.y += p.vy;
+
+                // Отскок от стен
+                if (p.x < 0 || p.x > canvas.width) p.vx *= -1;
+                if (p.y < 0 || p.y > canvas.height) p.vy *= -1;
+
+                // Рисуем частицу
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fillStyle = `hsla(${p.hue}, 70%, 60%, 0.8)`;
+                ctx.fill();
+            }
+
+            updateFPS();
+            requestAnimationFrame(render);
+        }
+
+        render();
+    </script>
+</body>
+
+</html>

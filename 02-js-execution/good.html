@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JS Execution - GOOD (Batched DOM)</title>
+    <!--
+    ============================================================
+    🟢 ХОРОШИЙ ПРИМЕР: Пакетная работа с DOM
+    ============================================================
+    
+    ЧТО СМОТРЕТЬ В DEVTOOLS:
+    1. Performance Tab → Запиши 3 секунды
+       - Один Layout блок на кадр (не 100!)
+       - Ровные зелёные кадры в Frame timeline
+       
+    2. Performance → Bottom-Up Tab
+       - Layout занимает минимум времени
+       - Большая часть времени — JavaScript (вычисления)
+       
+    3. FPS Meter
+       - Стабильные 60 FPS
+       
+    РЕШЕНИЕ:
+    1. Сначала читаем ВСЕ значения в массив
+    2. Потом записываем ВСЕ значения
+    = Один Layout на кадр вместо 100!
+    ============================================================
+    -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a4e3d 0%, #1a1a2e 100%);
+            min-height: 100vh;
+            color: #fff;
+            padding: 20px;
+        }
+
+        .controls {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            z-index: 100;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .controls h1 {
+            font-size: 18px;
+            margin-bottom: 10px;
+            color: #51cf66;
+        }
+
+        .controls p {
+            font-size: 12px;
+            opacity: 0.7;
+            margin-bottom: 15px;
+            max-width: 280px;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #51cf66 0%, #40c057 100%);
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            color: white;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(81, 207, 102, 0.3);
+        }
+
+        .fps-counter {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(81, 207, 102, 0.9);
+            padding: 15px 25px;
+            border-radius: 12px;
+            font-size: 24px;
+            font-weight: bold;
+            z-index: 100;
+        }
+
+        .fps-counter span {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+
+        .bars-container {
+            margin-top: 120px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .bar {
+            height: 8px;
+            background: linear-gradient(90deg, #51cf66, #feca57, #48dbfb);
+            border-radius: 4px;
+        }
+
+        .success-badge {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(81, 207, 102, 0.2);
+            border: 1px solid #51cf66;
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 14px;
+        }
+
+        .code-hint {
+            position: fixed;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px 20px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre;
+        }
+
+        .code-hint .good {
+            color: #51cf66;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="controls">
+        <h1>🟢 GOOD: Batched DOM Operations</h1>
+        <p>requestAnimationFrame + пакетная обработка: сначала ВСЕ чтения, потом ВСЕ записи. Один Layout на кадр!</p>
+        <button class="btn" id="startBtn">▶ Start Animation</button>
+    </div>
+
+    <div class="fps-counter">
+        <span>FPS:</span> <span id="fps">--</span>
+    </div>
+
+    <div class="bars-container" id="barsContainer"></div>
+
+    <div class="code-hint">
+        <span class="good">// Хорошо: сначала все чтения, потом все записи</span>
+        const widths = bars.map(b => b.offsetWidth); <span class="good">// READ ALL</span>
+        bars.forEach((bar, i) => {
+        bar.style.width = newWidths[i]; <span class="good">// WRITE ALL</span>
+        });
+    </div>
+
+    <div class="success-badge">
+        ✅ Batched Operations: 1 Layout на кадр вместо 100
+    </div>
+
+    <script>
+        const barsContainer = document.getElementById('barsContainer');
+        const startBtn = document.getElementById('startBtn');
+        const fpsDisplay = document.getElementById('fps');
+
+        const BAR_COUNT = 100;
+        const bars = [];
+        let animationId = null;
+        let isRunning = false;
+        let phase = 0;
+
+        // FPS Counter
+        let frameCount = 0;
+        let lastTime = performance.now();
+
+        function updateFPS() {
+            frameCount++;
+            const now = performance.now();
+            if (now - lastTime >= 1000) {
+                fpsDisplay.textContent = frameCount;
+                frameCount = 0;
+                lastTime = now;
+            }
+        }
+
+        // Создаём бары
+        function createBars() {
+            for (let i = 0; i < BAR_COUNT; i++) {
+                const bar = document.createElement('div');
+                bar.className = 'bar';
+                bar.style.width = (30 + Math.random() * 50) + '%';
+                barsContainer.appendChild(bar);
+                bars.push(bar);
+            }
+        }
+
+        // 🟢 ХОРОШО: Пакетная обработка с requestAnimationFrame
+        function animateGood() {
+            phase += 0.05;
+
+            // 🟢 ШАГ 1: Сначала читаем ВСЕ значения (один Layout)
+            const containerWidth = barsContainer.offsetWidth;
+
+            // 🟢 ШАГ 2: Вычисляем все новые значения (без DOM)
+            const newWidths = bars.map((bar, i) => {
+                const targetPercent = 30 + Math.sin(phase + i * 0.1) * 35;
+                return (containerWidth * targetPercent / 100) + 'px';
+            });
+
+            // 🟢 ШАГ 3: Записываем ВСЕ значения (батч)
+            bars.forEach((bar, i) => {
+                bar.style.width = newWidths[i];
+            });
+
+            updateFPS();
+
+            if (isRunning) {
+                animationId = requestAnimationFrame(animateGood);
+            }
+        }
+
+        startBtn.addEventListener('click', () => {
+            if (isRunning) {
+                isRunning = false;
+                cancelAnimationFrame(animationId);
+                startBtn.textContent = '▶ Start Animation';
+            } else {
+                isRunning = true;
+                startBtn.textContent = '⏹ Stop Animation';
+                animateGood();
+            }
+        });
+
+        createBars();
+    </script>
+</body>
+
+</html>
